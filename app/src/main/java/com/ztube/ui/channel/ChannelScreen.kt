@@ -7,14 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -40,6 +38,7 @@ import com.ztube.ui.components.LoadingRow
 import com.ztube.ui.components.ShortCard
 import com.ztube.ui.components.SubscribeButton
 import com.ztube.ui.components.VideoCard
+import com.ztube.ui.components.VideoGridCells
 import com.ztube.ui.components.VideoListSkeleton
 
 private val TABS = listOf("Videos", "Shorts")
@@ -54,7 +53,7 @@ fun ChannelScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val shorts by viewModel.shorts.collectAsStateWithLifecycle()
     val subscribed by viewModel.subscribed.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = rememberLazyGridState()
     val gridState = rememberLazyGridState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val loaded = state as? ChannelUiState.Loaded
@@ -112,21 +111,22 @@ fun ChannelScreen(
                     }
                 }
                 if (tab == 0) {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = VideoGridCells,
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        item { header() }
+                        item(span = { GridItemSpan(maxLineSpan) }) { header() }
                         items(s.page.videos, key = { it.url }) { video ->
                             VideoCard(video, onClick = { onVideoClick(video.url) })
                         }
-                        if (s.loadingMore) item { LoadingRow() }
+                        if (s.loadingMore) item(span = { GridItemSpan(maxLineSpan) }) { LoadingRow() }
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
+                        columns = GridCells.Adaptive(110.dp),
                         state = gridState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 16.dp),

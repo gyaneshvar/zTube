@@ -9,6 +9,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -17,6 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -28,9 +34,12 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.media3.common.MediaItem
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,7 +76,9 @@ import com.ztube.ui.account.SignInPrompt
 import com.ztube.ui.account.SignInPromptViewModel
 import com.ztube.ui.channel.ChannelScreen
 import com.ztube.ui.components.AppSnackbar
+import com.ztube.ui.components.LocalIsTv
 import com.ztube.ui.components.LocalSnackbar
+import com.ztube.ui.components.focusHighlight
 import com.ztube.ui.components.rememberImageRequest
 import com.ztube.ui.home.HomeScreen
 import com.ztube.ui.library.LibraryScreen
@@ -120,6 +132,9 @@ fun ZTubeRoot(
     val onPlayer = destination?.route == PLAYER_ROUTE
     val onShortsRoute = destination?.route == SHORTS_ROUTE
     val onShortsTab = destination?.route == Tab.Shorts.route
+    val tv = LocalIsTv.current
+    val showNav = !onPlayer && !onShortsRoute
+    val showMini = miniItem != null && !onShortsTab && miniItem?.mediaId != shortsActiveUrl
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val appSnackbar = remember { AppSnackbar(snackbarHost, scope) }
@@ -149,13 +164,13 @@ fun ZTubeRoot(
             snackbarHost = { SnackbarHost(snackbarHost) },
             bottomBar = {
                 AnimatedVisibility(
-                    visible = !onPlayer && !onShortsRoute,
+                    visible = !tv && showNav,
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
                 ) {
                     Column {
                         AnimatedVisibility(
-                            visible = miniItem != null && !onShortsTab && miniItem?.mediaId != shortsActiveUrl,
+                            visible = showMini,
                             enter = slideInVertically { it } + fadeIn(),
                             exit = slideOutVertically { it } + fadeOut(),
                         ) {
@@ -194,78 +209,147 @@ fun ZTubeRoot(
                 }
             },
         ) { padding ->
-            NavHost(
-                navController = navController,
-                startDestination = Tab.Home.route,
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-                enterTransition = { fadeIn(tween(200)) },
-                exitTransition = { fadeOut(tween(150)) },
+            Row(
+                Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .then(if (tv && showNav) Modifier.padding(horizontal = 32.dp, vertical = 20.dp) else Modifier),
             ) {
-                composable(Tab.Home.route) {
-                    HomeScreen(
-                        onVideoClick = ::openVideo,
-                        onShortClick = ::openShorts,
-                        onChannelClick = ::openChannel,
-                        onOpenSearch = { openTab(Tab.Search) },
+                if (tv && showNav) {
+                    TvNavRail(
+                        destination = destination,
+                        account = account,
+                        miniItem = if (showMini) miniItem else null,
+                        miniPlaying = miniPlaying,
+                        onTab = ::openTab,
+                        onOpenMini = { miniItem?.let { openVideo(it.mediaId) } },
+                        onTogglePlay = miniPlayer::togglePlay,
+                        onCloseMini = miniPlayer::close,
                     )
                 }
-                composable(Tab.Search.route) {
-                    SearchScreen(
-                        onVideoClick = ::openVideo,
-                        onShortClick = { openShorts(listOf(it), 0) },
-                        onChannelClick = ::openChannel,
-                    )
-                }
-                composable(Tab.Library.route) {
-                    LibraryScreen(
-                        onVideoClick = ::openVideo,
-                        onChannelClick = ::openChannel,
-                        onPlaylistClick = { navController.navigate("playlist/$it") },
-                    )
-                }
-                composable(Tab.Shorts.route) {
-                    ShortsTabScreen(onChannelClick = ::openChannel)
-                }
-                composable(Tab.You.route) {
-                    SettingsScreen(update = update)
-                }
-                composable(
-                    PLAYER_ROUTE,
-                    enterTransition = { slideInVertically { it } + fadeIn() },
-                    popExitTransition = { slideOutVertically { it } + fadeOut() },
+                NavHost(
+                    navController = navController,
+                    startDestination = Tab.Home.route,
+                    modifier = Modifier.weight(1f),
+                    enterTransition = { fadeIn(tween(200)) },
+                    exitTransition = { fadeOut(tween(150)) },
                 ) {
-                    PlayerScreen(
-                        onChannelClick = ::openChannel,
-                        onBack = { navController.popBackStack() },
-                    )
+                    composable(Tab.Home.route) {
+                        HomeScreen(
+                            onVideoClick = ::openVideo,
+                            onShortClick = ::openShorts,
+                            onChannelClick = ::openChannel,
+                            onOpenSearch = { openTab(Tab.Search) },
+                        )
+                    }
+                    composable(Tab.Search.route) {
+                        SearchScreen(
+                            onVideoClick = ::openVideo,
+                            onShortClick = { openShorts(listOf(it), 0) },
+                            onChannelClick = ::openChannel,
+                        )
+                    }
+                    composable(Tab.Library.route) {
+                        LibraryScreen(
+                            onVideoClick = ::openVideo,
+                            onChannelClick = ::openChannel,
+                            onPlaylistClick = { navController.navigate("playlist/$it") },
+                        )
+                    }
+                    composable(Tab.Shorts.route) {
+                        ShortsTabScreen(onChannelClick = ::openChannel)
+                    }
+                    composable(Tab.You.route) {
+                        SettingsScreen(update = update)
+                    }
+                    composable(
+                        PLAYER_ROUTE,
+                        enterTransition = { slideInVertically { it } + fadeIn() },
+                        popExitTransition = { slideOutVertically { it } + fadeOut() },
+                    ) {
+                        PlayerScreen(
+                            onChannelClick = ::openChannel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(
+                        SHORTS_ROUTE,
+                        enterTransition = { slideInVertically { it } + fadeIn() },
+                        popExitTransition = { slideOutVertically { it } + fadeOut() },
+                    ) {
+                        ShortsRouteScreen(
+                            onChannelClick = ::openChannel,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(CHANNEL_ROUTE) {
+                        ChannelScreen(
+                            onVideoClick = ::openVideo,
+                            onShortClick = ::openShorts,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable(
+                        PLAYLIST_ROUTE,
+                        arguments = listOf(navArgument("id") { type = NavType.LongType }),
+                    ) {
+                        PlaylistScreen(
+                            onVideoClick = ::openVideo,
+                            onBack = { navController.popBackStack() },
+                            onDeleted = { navController.popBackStack() },
+                        )
+                    }
                 }
-                composable(
-                    SHORTS_ROUTE,
-                    enterTransition = { slideInVertically { it } + fadeIn() },
-                    popExitTransition = { slideOutVertically { it } + fadeOut() },
-                ) {
-                    ShortsRouteScreen(
-                        onChannelClick = ::openChannel,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(CHANNEL_ROUTE) {
-                    ChannelScreen(
-                        onVideoClick = ::openVideo,
-                        onShortClick = ::openShorts,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-                composable(
-                    PLAYLIST_ROUTE,
-                    arguments = listOf(navArgument("id") { type = NavType.LongType }),
-                ) {
-                    PlaylistScreen(
-                        onVideoClick = ::openVideo,
-                        onBack = { navController.popBackStack() },
-                        onDeleted = { navController.popBackStack() },
-                    )
-                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvNavRail(
+    destination: NavDestination?,
+    account: YoutubeAccount?,
+    miniItem: MediaItem?,
+    miniPlaying: Boolean,
+    onTab: (Tab) -> Unit,
+    onOpenMini: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onCloseMini: () -> Unit,
+) {
+    NavigationRail(containerColor = MaterialTheme.colorScheme.background) {
+        Tab.entries.forEach { tab ->
+            val selected = destination?.hierarchy?.any { it.route == tab.route } == true
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onTab(tab) },
+                modifier = Modifier.focusHighlight(),
+                icon = {
+                    if (tab == Tab.You) {
+                        YouTabIcon(account, selected)
+                    } else {
+                        Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = tab.label)
+                    }
+                },
+                label = { Text(tab.label) },
+            )
+        }
+        if (miniItem != null) {
+            Spacer(Modifier.weight(1f))
+            NavigationRailItem(
+                selected = false,
+                onClick = onOpenMini,
+                modifier = Modifier.focusHighlight(),
+                icon = { Icon(Icons.Filled.PlayCircle, contentDescription = null) },
+                label = { Text("Now playing") },
+            )
+            IconButton(onClick = onTogglePlay) {
+                Icon(
+                    if (miniPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (miniPlaying) "Pause" else "Play",
+                )
+            }
+            IconButton(onClick = onCloseMini) {
+                Icon(Icons.Filled.Close, contentDescription = "Close")
             }
         }
     }
