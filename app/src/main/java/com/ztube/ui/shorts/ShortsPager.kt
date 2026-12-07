@@ -3,6 +3,7 @@ package com.ztube.ui.shorts
 import android.view.LayoutInflater
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -30,13 +31,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -55,12 +65,14 @@ import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import com.ztube.R
 import com.ztube.data.extractor.VideoItem
+import com.ztube.ui.components.LocalIsTv
 import com.ztube.ui.components.rememberImageRequest
 import com.ztube.ui.components.shareVideo
 import com.ztube.ui.player.findActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @Composable
 fun ShortsPager(
@@ -81,6 +93,28 @@ fun ShortsPager(
     val context = LocalContext.current
     val view = LocalView.current
     val darkTheme = isSystemInDarkTheme()
+    val tv = LocalIsTv.current
+    val pagerFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(tv) {
+        if (tv) runCatching { pagerFocus.requestFocus() }
+    }
+
+    fun onTvKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        val page = pagerState.settledPage
+        when (event.key) {
+            Key.DirectionDown -> if (page + 1 < items.size) scope.launch { pagerState.animateScrollToPage(page + 1) }
+            Key.DirectionUp -> if (page > 0) scope.launch { pagerState.animateScrollToPage(page - 1) }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause -> {
+                if (settled == null) return true
+                if (failed) viewModel.play(settled, next) else viewModel.togglePlay()
+            }
+            else -> return false
+        }
+        return true
+    }
 
     LaunchedEffect(settled?.url) {
         if (settled != null) viewModel.play(settled, next)
@@ -115,7 +149,10 @@ fun ShortsPager(
 
     VerticalPager(
         state = pagerState,
-        modifier = modifier.fillMaxSize().background(Color.Black),
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .then(if (tv) Modifier.focusRequester(pagerFocus).onPreviewKeyEvent(::onTvKey).focusable() else Modifier),
         key = { items[it].url },
     ) { page ->
         val item = items[page]
@@ -241,7 +278,7 @@ private fun ShortPage(
                 )
             }
         }
-        Column(
+        if (!LocalIsTv.current) Column(
             Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()

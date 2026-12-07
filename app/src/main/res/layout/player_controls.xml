@@ -37,21 +37,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="#FFFFFFFF"
-                android:textSize="12sp" />
+                android:textSize="@dimen/player_time_text" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text=" / "
                 android:textColor="#B3FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="@dimen/player_time_text" />
 
             <TextView
                 android:id="@id/exo_duration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="#B3FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="@dimen/player_time_text" />
         </LinearLayout>
 
         <LinearLayout

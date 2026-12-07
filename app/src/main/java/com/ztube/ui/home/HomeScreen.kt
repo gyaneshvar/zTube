@@ -6,13 +6,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material3.Icon
@@ -30,8 +32,10 @@ import com.ztube.data.extractor.VideoItem
 import com.ztube.ui.components.EmptyState
 import com.ztube.ui.components.ErrorState
 import com.ztube.ui.components.LoadingRow
+import com.ztube.ui.components.LocalIsTv
 import com.ztube.ui.components.ShortCard
 import com.ztube.ui.components.VideoCard
+import com.ztube.ui.components.VideoGridCells
 import com.ztube.ui.components.VideoListSkeleton
 import com.ztube.ui.components.ZTubeTopBar
 
@@ -45,9 +49,15 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val tv = LocalIsTv.current
 
     Column(Modifier.fillMaxSize()) {
         ZTubeTopBar {
+            if (tv && state.hasSubscriptions) {
+                IconButton(onClick = viewModel::refresh, enabled = !state.refreshing) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                }
+            }
             IconButton(onClick = onOpenSearch) {
                 Icon(Icons.Filled.Search, contentDescription = "Search")
             }
@@ -72,13 +82,14 @@ fun HomeScreen(
             when {
                 state.videos.isEmpty() && error == null -> Column(Modifier.padding(top = 8.dp)) { VideoListSkeleton() }
                 state.videos.isEmpty() && error != null -> ErrorState(error, onRetry = viewModel::refresh)
-                else -> LazyColumn(
+                else -> LazyVerticalGrid(
+                    columns = VideoGridCells,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (state.shorts.isNotEmpty()) {
-                        item {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
                             Column {
                                 Text(
                                     "Shorts",
@@ -94,7 +105,7 @@ fun HomeScreen(
                                         ShortCard(
                                             short,
                                             onClick = { onShortClick(state.shorts, index) },
-                                            modifier = Modifier.width(110.dp),
+                                            modifier = Modifier.width(if (tv) 150.dp else 110.dp),
                                         )
                                     }
                                 }
@@ -108,7 +119,7 @@ fun HomeScreen(
                             onUploaderClick = { onChannelClick(video.uploaderUrl) },
                         )
                     }
-                    if (state.loading) item { LoadingRow() }
+                    if (state.loading) item(span = { GridItemSpan(maxLineSpan) }) { LoadingRow() }
                 }
             }
         }

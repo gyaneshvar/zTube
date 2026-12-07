@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.ztube.data.extractor.VideoItem
+
+val VIDEO_CARD_MIN_WIDTH = 240.dp
+val VideoGridCells = GridCells.Adaptive(VIDEO_CARD_MIN_WIDTH)
 
 @Composable
 fun Thumbnail(
@@ -69,9 +73,11 @@ fun VideoCard(
     onClick: () -> Unit,
     onUploaderClick: (() -> Unit)? = null,
 ) {
+    val tv = LocalIsTv.current
     Column(
         Modifier
             .fillMaxWidth()
+            .focusHighlight()
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
     ) {
@@ -84,7 +90,7 @@ fun VideoCard(
                     .offset(x = (-6).dp)
                     .minimumInteractiveComponentSize()
                     .then(
-                        if (onUploaderClick != null && video.uploaderUrl.isNotEmpty()) {
+                        if (!tv && onUploaderClick != null && video.uploaderUrl.isNotEmpty()) {
                             Modifier.clip(CircleShape).clickable(onClickLabel = "Open channel", onClick = onUploaderClick)
                         } else {
                             Modifier
@@ -124,6 +130,7 @@ fun VideoRow(
     Row(
         modifier
             .fillMaxWidth()
+            .focusHighlight()
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,

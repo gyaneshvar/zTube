@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -42,11 +46,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -63,7 +73,10 @@ import com.ztube.ui.components.EmptyState
 import com.ztube.ui.components.ErrorState
 import com.ztube.ui.components.LoadMoreEffect
 import com.ztube.ui.components.LoadingRow
+import com.ztube.ui.components.LocalIsTv
 import com.ztube.ui.components.VideoCard
+import com.ztube.ui.components.VideoGridCells
+import com.ztube.ui.components.focusHighlight
 import com.ztube.ui.components.VideoListSkeleton
 
 @Composable
@@ -78,17 +91,27 @@ fun SearchScreen(
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val query = viewModel.query
     var focused by remember { mutableStateOf(false) }
+    var overlayFocused by remember { mutableStateOf(false) }
+    val showOverlay = focused || overlayFocused
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val results = state as? SearchUiState.Results
+    val tv = LocalIsTv.current
+    val resultsFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        if (viewModel.state.value is SearchUiState.Idle && viewModel.query.isEmpty()) runCatching { focusRequester.requestFocus() }
+        if (!tv && viewModel.state.value is SearchUiState.Idle && viewModel.query.isEmpty()) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(results?.videos?.firstOrNull()?.url) {
+        if (tv && results != null && results.videos.isNotEmpty()) runCatching { resultsFocus.requestFocus() }
     }
 
     LoadMoreEffect(
-        state = listState,
+        state = gridState,
         enabled = results != null && results.nextPage != null && !results.loadingMore,
         onLoadMore = viewModel::loadMore,
     )
@@ -98,7 +121,7 @@ fun SearchScreen(
         focusManager.clearFocus()
     }
 
-    BackHandler(focused) { focusManager.clearFocus() }
+    BackHandler(showOverlay) { focusManager.clearFocus() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(
@@ -142,7 +165,15 @@ fun SearchScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .focusRequester(focusRequester)
-                .onFocusChanged { focused = it.isFocused },
+                .onFocusChanged { focused = it.isFocused }
+                .onPreviewKeyEvent {
+                    // A text field keeps D-pad down for its cursor, which traps TV remotes in it.
+                    if (tv && it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
+                        focusManager.moveFocus(FocusDirection.Down)
+                    } else {
+                        false
+                    }
+                },
         )
 
         Box(Modifier.fillMaxSize()) {
@@ -161,8 +192,10 @@ fun SearchScreen(
                         subtitle = "Try different keywords",
                     )
                 } else {
-                    LazyColumn(
-                        state = listState,
+                    LazyVerticalGrid(
+                        columns = VideoGridCells,
+                        state = gridState,
+                        modifier = Modifier.focusRequester(resultsFocus),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
@@ -173,26 +206,41 @@ fun SearchScreen(
                                 onUploaderClick = { onChannelClick(video.uploaderUrl) },
                             )
                         }
-                        if (s.loadingMore) item { LoadingRow() }
+                        if (s.loadingMore) item(span = { GridItemSpan(maxLineSpan) }) { LoadingRow() }
                     }
                 }
             }
 
-            if (focused) {
-                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding()) {
+            if (showOverlay) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .imePadding()
+                        .onFocusChanged { overlayFocused = it.hasFocus },
+                ) {
                     if (query.isBlank()) {
                         RecentList(
                             recents = recents,
                             onClick = ::submit,
-                            onRemove = viewModel::removeRecent,
-                            onClearAll = viewModel::clearRecents,
+                            onRemove = {
+                                viewModel.removeRecent(it)
+                                if (tv) focusRequester.requestFocus()
+                            },
+                            onClearAll = {
+                                viewModel.clearRecents()
+                                if (tv) focusRequester.requestFocus()
+                            },
                         )
                     } else {
                         SuggestionList(
                             suggestions = suggestions,
                             query = query,
                             onClick = ::submit,
-                            onInsert = viewModel::onQueryChange,
+                            onInsert = {
+                                viewModel.onQueryChange(it)
+                                if (tv) focusRequester.requestFocus()
+                            },
                         )
                     }
                 }
@@ -272,6 +320,7 @@ private fun SearchRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .focusHighlight(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

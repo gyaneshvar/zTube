@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,7 +94,14 @@ fun VideoRowSkeleton() {
 
 @Composable
 fun VideoListSkeleton(count: Int = 4) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        repeat(count) { VideoCardSkeleton() }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / VIDEO_CARD_MIN_WIDTH).toInt().coerceAtLeast(1)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            repeat(count) {
+                Row {
+                    repeat(columns) { Box(Modifier.weight(1f)) { VideoCardSkeleton() } }
+                }
+            }
+        }
     }
 }

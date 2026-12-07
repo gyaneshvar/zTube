@@ -12,11 +12,13 @@ import android.net.Uri
 import android.os.Build
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +65,8 @@ import com.ztube.R
 import com.ztube.data.extractor.VideoItem
 import com.ztube.ui.components.Avatar
 import com.ztube.ui.components.ErrorState
+import com.ztube.ui.components.LocalIsTv
+import com.ztube.ui.components.focusHighlight
 import com.ztube.ui.components.SubscribeButton
 import com.ztube.ui.components.VideoRow
 import com.ztube.ui.components.VideoRowSkeleton
@@ -79,6 +83,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalUriHandler
@@ -99,6 +104,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -153,13 +167,15 @@ fun PlayerScreen(
     val related by viewModel.related.collectAsStateWithLifecycle()
     val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
     val isPlaying by viewModel.playing.collectAsStateWithLifecycle()
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val tv = LocalIsTv.current
+    var fullscreen by rememberSaveable { mutableStateOf(tv) }
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
     var newPlaylist by rememberSaveable { mutableStateOf(false) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val videoOnly = inPip || fullscreen || landscape
+    val videoOnly = inPip || fullscreen || (landscape && !tv)
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
     var controllerVisible by remember { mutableStateOf(false) }
+    val videoFocus = remember { FocusRequester() }
     val firstFrameRendered = rememberFirstFrameRendered(controller)
     val darkTheme = isSystemInDarkTheme()
 
@@ -210,6 +226,14 @@ fun PlayerScreen(
 
     BackHandler(fullscreen) { fullscreen = false }
 
+    LaunchedEffect(tv, fullscreen) {
+        if (tv) runCatching { videoFocus.requestFocus() }
+    }
+
+    LaunchedEffect(state is PlayerUiState.Error) {
+        if (tv && state is PlayerUiState.Error) fullscreen = false
+    }
+
     fun seekBy(deltaMs: Long) {
         val player = controller ?: return
         val target = player.currentPosition + deltaMs
@@ -222,22 +246,55 @@ fun PlayerScreen(
         if (view.isControllerFullyVisible) view.hideController() else view.showController()
     }
 
-    Column(
-        Modifier.fillMaxSize().then(if (videoOnly) Modifier else Modifier.navigationBarsPadding()),
-    ) {
-        if (!videoOnly) {
-            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
+    fun onTvKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown) return false
+        when (event.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> when {
+                !fullscreen -> if (state !is PlayerUiState.Error) fullscreen = true
+                playbackError != null -> viewModel.retry()
+                else -> viewModel.togglePlay()
+            }
+            Key.MediaPlayPause, Key.Spacebar -> viewModel.togglePlay()
+            Key.MediaRewind -> seekBy(-SEEK_MS)
+            Key.MediaFastForward -> seekBy(SEEK_MS)
+            Key.DirectionLeft -> if (fullscreen) seekBy(-SEEK_MS) else return false
+            Key.DirectionRight -> if (fullscreen) seekBy(SEEK_MS) else return false
+            Key.DirectionUp, Key.DirectionDown -> if (!fullscreen) return false
+            else -> return false
         }
+        if (fullscreen) playerView?.showController()
+        return true
+    }
+
+    val videoModifier = when {
+        videoOnly -> Modifier.fillMaxSize()
+        tv -> Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusHighlight(RectangleShape)
+        else -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    }
+    val video: @Composable (Modifier) -> Unit = { modifier ->
         Box(
-            (if (videoOnly) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                .background(Color.Black),
+            modifier
+                .background(Color.Black)
+                .then(
+                    if (tv) {
+                        Modifier.focusRequester(videoFocus).onKeyEvent(::onTvKey).focusable()
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             AndroidView(
                 factory = { ctx ->
                     (LayoutInflater.from(ctx).inflate(R.layout.player_view, null) as PlayerView).apply {
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        setFullscreenButtonClickListener { fullscreen = it }
+                        if (tv) {
+                            // Keys are handled in Compose; stop the controller from taking focus on show.
+                            isFocusable = false
+                            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                        } else {
+                            setFullscreenButtonClickListener { fullscreen = it }
+                        }
                         setControllerVisibilityListener(
                             PlayerView.ControllerVisibilityListener { controllerVisible = it == View.VISIBLE },
                         )
@@ -303,41 +360,64 @@ fun PlayerScreen(
                 }
             }
         }
+    }
 
-        if (!videoOnly) {
-            when (val s = state) {
-                PlayerUiState.Loading -> LoadingDetails()
-                is PlayerUiState.Loaded -> Details(
-                    s,
-                    speed,
-                    subscribed,
-                    download,
-                    related,
-                    autoplay,
-                    canDownload = downloadOptions.isNotEmpty(),
-                    onDownload = { sheet = Sheet.Download },
-                    onSpeed = { sheet = Sheet.Speed },
-                    onQuality = { sheet = Sheet.Quality },
-                    onPlaylist = { sheet = Sheet.Playlist },
-                    onShare = {
-                        val url = viewModel.videoUrl
-                        shareVideo(context, url, s.title, "/shorts/" in url)
-                    },
-                    onSubscribe = viewModel::toggleSubscribe,
-                    onChannelClick = { onChannelClick(s.uploaderUrl) },
-                    onAutoplay = viewModel::setAutoplay,
-                    onRelatedClick = viewModel::playVideo,
-                )
-                is PlayerUiState.Error -> ErrorState(
-                    s.message,
-                    onRetry = viewModel::reload,
-                    onOpenInYoutube = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.videoUrl)))
-                        }
-                    },
-                )
+    val details: @Composable () -> Unit = {
+        when (val s = state) {
+            PlayerUiState.Loading -> LoadingDetails()
+            is PlayerUiState.Loaded -> Details(
+                s,
+                speed,
+                subscribed,
+                download,
+                related,
+                autoplay,
+                canDownload = downloadOptions.isNotEmpty(),
+                onDownload = { sheet = Sheet.Download },
+                onSpeed = { sheet = Sheet.Speed },
+                onQuality = { sheet = Sheet.Quality },
+                onPlaylist = { sheet = Sheet.Playlist },
+                onShare = {
+                    val url = viewModel.videoUrl
+                    shareVideo(context, url, s.title, "/shorts/" in url)
+                },
+                onSubscribe = viewModel::toggleSubscribe,
+                onChannelClick = { onChannelClick(s.uploaderUrl) },
+                onAutoplay = viewModel::setAutoplay,
+                onRelatedClick = {
+                    viewModel.playVideo(it)
+                    if (tv) fullscreen = true
+                },
+            )
+            is PlayerUiState.Error -> ErrorState(
+                s.message,
+                onRetry = viewModel::reload,
+                onOpenInYoutube = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(viewModel.videoUrl)))
+                    }
+                },
+            )
+        }
+    }
+
+    if (tv && !videoOnly) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            video(Modifier.weight(0.6f).then(videoModifier))
+            Box(Modifier.weight(0.4f)) { details() }
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().then(if (videoOnly) Modifier else Modifier.navigationBarsPadding()),
+        ) {
+            if (!videoOnly) {
+                Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(Color.Black))
             }
+            video(videoModifier)
+            if (!videoOnly) details()
         }
     }
 
@@ -487,7 +567,7 @@ private fun Details(
                     enabled = state.uploaderUrl.isNotEmpty(),
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusHighlight(RoundedCornerShape(8.dp)),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(url = state.uploaderAvatarUrl, name = state.uploader, size = 40.dp)
@@ -584,6 +664,7 @@ private fun ActionChip(icon: ImageVector, label: String, onClick: () -> Unit, en
     AssistChip(
         onClick = onClick,
         enabled = enabled,
+        modifier = Modifier.focusHighlight(CircleShape),
         label = { Text(label) },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
         shape = CircleShape,
@@ -601,12 +682,16 @@ private fun <T> OptionSheet(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = LocalIsTv.current),
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             options.forEach { option ->
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .focusHighlight(RoundedCornerShape(8.dp))
                         .clickable {
                             onSelect(option)
                             onDismiss()
@@ -631,7 +716,10 @@ private fun DownloadSheet(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = LocalIsTv.current),
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             when (download?.status) {
                 DownloadStatus.DONE -> {
@@ -641,6 +729,7 @@ private fun DownloadSheet(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusHighlight(RoundedCornerShape(8.dp))
                             .clickable {
                                 onDelete()
                                 onDismiss()
@@ -655,6 +744,7 @@ private fun DownloadSheet(
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusHighlight(RoundedCornerShape(8.dp))
                             .clickable {
                                 onDelete()
                                 onDismiss()
@@ -674,6 +764,7 @@ private fun DownloadSheet(
                         Row(
                             Modifier
                                 .fillMaxWidth()
+                                .focusHighlight(RoundedCornerShape(8.dp))
                                 .clickable {
                                     onStart(option)
                                     onDismiss()
@@ -707,13 +798,17 @@ private fun PlaylistSheet(
     onNew: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = LocalIsTv.current),
+    ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(
                 "New playlist",
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusHighlight(RoundedCornerShape(8.dp))
                     .clickable {
                         onNew()
                         onDismiss()
@@ -725,6 +820,7 @@ private fun PlaylistSheet(
                     "${playlist.name} (${playlist.videoCount})",
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusHighlight(RoundedCornerShape(8.dp))
                         .clickable {
                             onSelect(playlist.id)
                             onDismiss()

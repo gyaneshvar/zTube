@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import com.ztube.ui.components.EmptyState
 import com.ztube.ui.components.LocalSnackbar
 import com.ztube.ui.components.VideoRow
 import com.ztube.ui.components.ZTubeTopBar
+import com.ztube.ui.components.focusHighlight
 import kotlinx.coroutines.launch
 
 private val SECTIONS = listOf("History", "Playlists", "Subscriptions", "Downloads")
@@ -252,6 +254,7 @@ private fun PlaylistsSection(viewModel: LibraryViewModel, onPlaylistClick: (Long
                 Modifier
                     .animateItem()
                     .fillMaxWidth()
+                    .focusHighlight(RoundedCornerShape(8.dp))
                     .clickable { onPlaylistClick(playlist.id) }
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
@@ -325,6 +328,7 @@ private fun SubscriptionsSection(viewModel: LibraryViewModel, onChannelClick: (S
                 Modifier
                     .animateItem()
                     .fillMaxWidth()
+                    .focusHighlight(RoundedCornerShape(8.dp))
                     .clickable { onChannelClick(subscription.channelUrl) }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -190,6 +190,8 @@ class PlayerViewModel @Inject constructor(
         load(url, startPlayback = true)
     }
 
+    fun togglePlay() = connection.togglePlay()
+
     fun playVideo(videoUrl: String) {
         if (videoUrl == url) return
         reset(videoUrl)

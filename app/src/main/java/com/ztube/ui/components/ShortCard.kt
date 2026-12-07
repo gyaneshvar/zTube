@@ -25,7 +25,7 @@ fun ShortCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.clickable(onClick = onClick)) {
+    Column(modifier.focusHighlight().clickable(onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()
